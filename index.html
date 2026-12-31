@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ladders and Ludo</title>
+<meta name="claude:search" content="A two-in-one board game: Snakes and Ladders plus Ludo. Play pass-and-play with friends or against bots, with animated dice, hopping tokens, synthesized sound and optional house rules. Drawn on canvas with a wooden table look.">
+<style>
+:root{--bg:#10131f;--panel:#1a1f31;--panel2:#232a42;--line:#323a58;--text:#eef1fb;--muted:#9aa3c0;--gold:#f4c35a;--turn:#f4c35a}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);background:radial-gradient(circle at 50% -10%,#2a3358,var(--bg) 65%) fixed;min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--gold)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.primary{background:linear-gradient(#ffd87c,#e6a62c);color:#2b1d02;border:0;font-weight:700;box-shadow:0 4px 0 #9a6b10}
+.primary:active{transform:translateY(2px);box-shadow:0 2px 0 #9a6b10}
+select,input[type=text]{background:#0f1322;border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+.hidden{display:none!important}
+.card{background:linear-gradient(160deg,#212843ee,#171b2cee);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 12px 30px #0006}
+h1{font-size:clamp(24px,5vw,38px);text-align:center;letter-spacing:.5px}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:8px}
+</style>
+</head>
+<body>
+
+<style>
+#lobby{max-width:760px;margin:0 auto;padding:20px 14px 40px;display:flex;flex-direction:column;gap:14px}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mode{padding:16px;text-align:left;border-width:2px;border-radius:16px}
+.mode b{display:block;font-size:18px}.mode span{color:var(--muted);font-size:13px}
+.mode[aria-pressed=true]{border-color:var(--gold);background:linear-gradient(160deg,#4a3d1d,#232a42)}
+.seg{display:flex;gap:6px}.seg button{flex:1}
+.seg button[aria-pressed=true]{background:var(--gold);color:#2b1d02;font-weight:700}
+.slot{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.slot:first-child{border:0}
+.slot input{min-width:0;width:100%}
+.swatches{display:flex;gap:6px;grid-column:1/-1}
+.sw{width:30px;height:30px;border-radius:50%;padding:0;border:3px solid #0005;box-shadow:inset 0 3px 6px #fff6}
+.sw[aria-pressed=true]{border-color:#fff;transform:scale(1.15)}
+.opts{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+#start{font-size:19px;padding:14px}
+</style>
+<main id="lobby">
+  <h1>Ladders &amp; Ludo</h1>
+  <div class="modes">
+    <button class="mode" data-mode="snl"><b>🐍 Snakes &amp; Ladders</b><span>Race to square 100</span></button>
+    <button class="mode" data-mode="ludo"><b>🎲 Ludo</b><span>Bring all 4 tokens home</span></button>
+  </div>
+  <section class="card">
+    <h3>Players</h3>
+    <div class="seg" id="count"></div>
+    <div id="slots"></div>
+  </section>
+  <section class="card opts">
+    <label>Bot speed <select id="speed"><option>Slow</option><option selected>Normal</option><option>Fast</option></select></label>
+    <label>Board <select id="theme"></select></label>
+    <label><input type="checkbox" id="sound" checked> Sound effects</label>
+    <button id="rulesBtn">⚙ House rules</button>
+  </section>
+  <button class="primary" id="start">Start game</button>
+</main>
+
+<style>
+#game{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:14px;max-width:1240px;margin:0 auto;align-items:start}
+#stage{display:flex;justify-content:center;min-width:0}
+#board{display:block;border-radius:18px;box-shadow:0 24px 50px #000a,0 4px 10px #0008;touch-action:manipulation}
+#side{display:flex;flex-direction:column;gap:12px;min-width:0}
+#banner{text-align:center;border:2px solid var(--turn);box-shadow:0 0 22px color-mix(in srgb,var(--turn) 55%,transparent)}
+#who{font-size:20px;font-weight:800;color:var(--turn)}
+#hint{color:var(--muted);font-size:13px;min-height:20px}
+.diceRow{display:flex;align-items:center;justify-content:center;gap:28px;padding:18px 0 26px}
+#diceWrap{width:84px;height:84px;perspective:420px;cursor:pointer;background:none;border:0;padding:0}
+#cube{width:84px;height:84px;position:relative;transform-style:preserve-3d;transform:rotateX(-18deg) rotateY(24deg);transition:transform .75s cubic-bezier(.2,.7,.3,1.15)}
+.face{position:absolute;inset:0;border-radius:15px;background:linear-gradient(145deg,#fff,#d9dbe6);box-shadow:inset 0 0 12px #8a8fb088;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:11px}
+.pip{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#555,#111);place-self:center}
+#last{font-size:34px;font-weight:800;min-width:54px;text-align:center}
+#last small{display:block;font-size:11px;color:var(--muted);font-weight:400}
+#tokenBtns,#rerollBtns{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+#plist div{display:flex;gap:8px;align-items:center;padding:3px 0}
+#plist i{width:13px;height:13px;border-radius:50%;flex:none}
+#plist span{margin-left:auto;color:var(--muted);font-size:13px}
+#log{height:150px;overflow:auto;font-size:13px;list-style:none;color:var(--muted)}
+#log li{padding:3px 0;border-bottom:1px solid #ffffff0d}
+#log li:first-child{color:var(--text)}
+.bar{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.shake{animation:shake .4s}
+@keyframes shake{20%{transform:translate(-5px,2px)}40%{transform:translate(5px,-3px)}60%{transform:translate(-3px,3px)}80%{transform:translate(3px,-1px)}}
+@media(max-width:860px){#game{grid-template-columns:minmax(0,1fr);padding:8px;gap:10px}}
+</style>
+<main id="game" class="hidden">
+  <div id="stage"><canvas id="board"></canvas></div>
+  <aside id="side">
+    <section class="card" id="banner">
+      <div id="who" aria-live="polite"></div>
+      <div id="hint"></div>
+      <div class="diceRow">
+        <button id="diceWrap" aria-label="Roll dice"><div id="cube"></div></button>
+        <div id="last">–<small>last roll</small></div>
+      </div>
+      <button class="primary" id="roll">Roll (Space)</button>
+      <div id="tokenBtns"></div>
+      <div id="rerollBtns"></div>
+    </section>
+    <div class="bar">
+      <button id="undo">↶ Undo</button><button id="restart">⟲ Restart</button>
+      <button id="mute">🔊 Mute (M)</button><button id="quit">☰ Lobby</button>
+    </div>
+    <section class="card"><h3>Players</h3><div id="plist"></div></section>
+    <section class="card"><h3>Move history</h3><ul id="log"></ul></section>
+  </aside>
+</main>
+
+<style>
+.modal{position:fixed;inset:0;background:#070912cc;display:grid;place-items:center;padding:14px;z-index:5;backdrop-filter:blur(4px)}
+.modal>.card{width:min(520px,100%);max-height:92vh;overflow:auto}
+.modal h2{margin-bottom:10px;text-align:center}
+.rule{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:14px}
+td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center}
+td:nth-child(2),th:nth-child(2){text-align:left}
+.row{display:flex;gap:10px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:6;width:100%;height:100%}
+</style>
+<div class="modal hidden" id="rules"><div class="card">
+  <h2>House rules</h2>
+  <div id="ruleList"></div>
+  <p style="color:var(--muted);font-size:13px;margin-top:8px">Changes apply to the next game.</p>
+  <div class="row"><button class="primary" id="rulesClose">Done</button></div>
+</div></div>
+<div class="modal hidden" id="victory"><div class="card">
+  <h2 id="winTitle"></h2>
+  <table id="stats"></table>
+  <div class="row"><button class="primary" id="again">Play again</button><button id="toLobby">Lobby</button></div>
+</div></div>
+<canvas id="confetti"></canvas>
+
+<script>
+'use strict';
+/* ================= TWEAK HERE: board themes ================= */
+const THEMES={
+  'Walnut':  {frame:['#7a4a24','#3d220f'],grain:'#2a1608',tileA:'#f8ecd0',tileB:'#e6cd98',paper:'#f7efdc',ink:'#4a3214',label:'#f3dcae'},
+  'Emerald': {frame:['#1f6b52','#0a2f25'],grain:'#06221a',tileA:'#eef7e8',tileB:'#bfe0c2',paper:'#f2f8ee',ink:'#14402f',label:'#d2f0df'},
+  'Slate':   {frame:['#4a5672','#1c2234'],grain:'#10141f',tileA:'#eceff6',tileB:'#c3cbdc',paper:'#eef1f8',ink:'#232c44',label:'#dfe5f5'}
+};
+const COLORS=[
+  {n:'Red',c:'#e5443f',d:'#98201d',l:'#ff9a90'},{n:'Green',c:'#2fa95a',d:'#146233',l:'#8fe3ab'},
+  {n:'Yellow',c:'#f2b51d',d:'#9c6d00',l:'#ffe08a'},{n:'Blue',c:'#2f7de1',d:'#164a91',l:'#97c4ff'},
+  {n:'Purple',c:'#9b54d6',d:'#5a2489',l:'#d3a8f5'},{n:'Pink',c:'#ec5c9c',d:'#98235a',l:'#ffb0d0'}
+];
+/* ================= TWEAK HERE: bot weights (Ludo) =================
+   Higher wins. The priority order is escape > capture > home stretch > safe star > advance. */
+const BOT={escape:1000,capture:800,home:600,safe:400,exitCalm:200,advance:100,perStep:1,danger:-60};
+const SPEEDS={Slow:1100,Normal:600,Fast:220};           // bot "thinking" delay, ms
+const HOP={Slow:190,Normal:150,Fast:90};                // ms per tile hop
+
+/* ================= TWEAK HERE: sound synthesis =================
+   tone(freq, start, duration, waveform, volume, slideToFreq) ; noise(start, duration, volume, filterHz) */
+let AC=null,muted=false;
+function audio(){ try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==='suspended')AC.resume(); }catch(e){AC=null} return AC }
+function tone(f,t=0,d=.15,type='sine',v=.18,to){
+  const a=AC,o=a.createOscillator(),g=a.createGain(),s=a.currentTime+t;
+  o.type=type;o.frequency.setValueAtTime(f,s);if(to)o.frequency.exponentialRampToValueAtTime(to,s+d);
+  g.gain.setValueAtTime(v,s);g.gain.exponentialRampToValueAtTime(.001,s+d);
+  o.connect(g).connect(a.destination);o.start(s);o.stop(s+d+.02);
+}
+function noise(t,d,v,hz){
+  const a=AC,len=Math.ceil(a.sampleRate*d),b=a.createBuffer(1,len,a.sampleRate),x=b.getChannelData(0);
+  for(let i=0;i<len;i++)x[i]=(Math.random()*2-1)*(1-i/len);
+  const src=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();
+  f.type='bandpass';f.frequency.value=hz;g.gain.value=v;src.buffer=b;
+  src.connect(f).connect(g).connect(a.destination);src.start(a.currentTime+t);
+}
+const SFX={
+  dice(){for(let i=0;i<8;i++)noise(i*.07+Math.random()*.02,.05,.5,1500+Math.random()*2000)},
+  hop(){tone(430,0,.07,'triangle',.12,620)},
+  six(){[660,880,1320].forEach((f,i)=>tone(f,i*.07,.25,'sine',.15))},
+  ladder(){[392,494,587,740,880,1175].forEach((f,i)=>tone(f,i*.09,.18,'triangle',.15))},
+  snake(){tone(700,0,1,'sawtooth',.09,90);noise(0,.8,.18,5000)},
+  capture(){tone(220,0,.3,'square',.16,55);noise(0,.15,.6,700)},
+  home(){[784,988,1175,1568].forEach((f,i)=>tone(f,i*.08,.3,'sine',.14))},
+  no(){tone(180,0,.18,'square',.08,140)},
+  win(){[523,659,784,1047,784,1047,1319].forEach((f,i)=>tone(f,i*.14,.35,'triangle',.18))}
+};
+function sfx(n){ if(!muted&&audio())SFX[n]() }
+
+/* ================= House rules ================= */
+const RULES={
+  snl:[['finish','Finishing on 100','select',[['exact','Exact roll needed'],['bounce','Bounce back'],['any','Any roll wins']],'exact'],
+       ['extra6','Extra roll on a 6','check',null,true],
+       ['triple6','Triple-6 penalty (turn is undone)','check',null,true],
+       ['reroll','One re-roll per player','check',null,false],
+       ['playOut','Play on for 2nd and 3rd place','check',null,false],
+       ['undo','Allow undo','check',null,true]],
+  ludo:[['safe','Safe squares (stars and starts)','check',null,true],
+        ['six','Need a 6 to leave the yard','check',null,true],
+        ['extra6','Extra roll on a 6','check',null,true],
+        ['extraCap','Extra roll on capture','check',null,true],
+        ['extraHome','Extra roll on reaching home','check',null,true],
+        ['triple6','Third 6 in a row forfeits the turn','check',null,true],
+        ['playOut','Play on for 2nd and 3rd place','check',null,false],
+        ['undo','Allow undo','check',null,true]]
+};
+const rules={};
+for(const m in RULES){rules[m]={};for(const r of RULES[m])rules[m][r[0]]=r[4]}
+
+/* ================= Lobby ================= */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const setup={mode:'snl',count:2,slots:[0,3,2,1].map((c,i)=>({name:'Player '+(i+1),bot:i>0,color:c}))};
+for(const t in THEMES)$('theme').add(new Option(t,t));
+function renderLobby(){
+  document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===setup.mode));
+  $('count').innerHTML=[2,3,4].map(n=>`<button data-n="${n}" aria-pressed="${n===setup.count}">${n} players</button>`).join('');
+  $('slots').innerHTML=setup.slots.slice(0,setup.count).map((s,i)=>`<div class="slot">
+    <input type="text" maxlength="14" data-i="${i}" value="${esc(s.name)}" aria-label="Name of player ${i+1}">
+    <button data-bot="${i}">${s.bot?'🤖 Bot':'🙂 Human'}</button><span></span>
+    <div class="swatches">${COLORS.map((c,k)=>`<button class="sw" data-s="${i}" data-c="${k}" aria-label="${c.n}" aria-pressed="${k===s.color}" style="background:${c.c}"></button>`).join('')}</div></div>`).join('');
+}
+$('lobby').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.mode)setup.mode=b.dataset.mode;
+  else if(b.dataset.n)setup.count=+b.dataset.n;
+  else if(b.dataset.bot!==undefined){const s=setup.slots[b.dataset.bot];s.bot=!s.bot}
+  else if(b.dataset.c!==undefined){ // colours stay unique: picking a taken one swaps
+    const me=setup.slots[b.dataset.s],c=+b.dataset.c,other=setup.slots.find(s=>s!==me&&s.color===c);
+    if(other)other.color=me.color;me.color=c;
+  } else return;
+  renderLobby();
+});
+$('lobby').addEventListener('input',e=>{if(e.target.dataset.i!==undefined)setup.slots[e.target.dataset.i].name=e.target.value});
+$('sound').onchange=e=>{muted=!e.target.checked;muteLabel()};
+function renderRules(){
+  const m=setup.mode;
+  $('ruleList').innerHTML=RULES[m].map(([k,label,type,opts])=>`<label class="rule">${label}${type==='check'
+    ?`<input type="checkbox" data-k="${k}" ${rules[m][k]?'checked':''}>`
+    :`<select data-k="${k}">${opts.map(([v,t])=>`<option value="${v}" ${rules[m][k]===v?'selected':''}>${t}</option>`).join('')}</select>`}</label>`).join('');
+}
+$('ruleList').onchange=e=>{const t=e.target;rules[setup.mode][t.dataset.k]=t.type==='checkbox'?t.checked:t.value};
+$('rulesBtn').onclick=()=>{renderRules();$('rules').classList.remove('hidden')};
+$('rulesClose').onclick=()=>$('rules').classList.add('hidden');
+
+/* ================= Geometry ================= */
+const LADDERS={4:25,13:46,33:49,42:63,50:69,62:81,74:92};
+const SNAKES={27:5,40:3,43:18,54:31,66:45,76:58,89:53,99:41};
+const FR=36;                       // frame width around both boards
+const SC=73,LC=50;                 // cell sizes (snakes board / ludo board)
+const W=()=>G.mode==='snl'?SC*10+FR*2:LC*15+FR*2;
+const H=()=>G.mode==='snl'?SC*10+FR*2+52:LC*15+FR*2;   // snakes board has a start dock
+function cellXY(n){ // centre of square 1..100
+  const r=Math.floor((n-1)/10),i=(n-1)%10,c=r%2?9-i:i;
+  return {x:FR+c*SC+SC/2,y:FR+(9-r)*SC+SC/2};
+}
+const TRACK=[[1,6],[2,6],[3,6],[4,6],[5,6],[6,5],[6,4],[6,3],[6,2],[6,1],[6,0],[7,0],[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[9,6],[10,6],[11,6],[12,6],[13,6],[14,6],[14,7],[14,8],[13,8],[12,8],[11,8],[10,8],[9,8],[8,9],[8,10],[8,11],[8,12],[8,13],[8,14],[7,14],[6,14],[6,13],[6,12],[6,11],[6,10],[6,9],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8],[0,7],[0,6]];
+const HOMECOL=[[1,2,3,4,5].map(x=>[x,7]),[1,2,3,4,5].map(y=>[7,y]),[13,12,11,10,9].map(x=>[x,7]),[13,12,11,10,9].map(y=>[7,y])];
+const STARTS=[0,13,26,39],STARS=[8,21,34,47];
+const YARD=[[0,0],[9,0],[9,9],[0,9]];
+const DONE=[[6.55,7.5],[7.5,6.55],[8.45,7.5],[7.5,8.45]];
+const lc=(gx,gy)=>({x:FR+gx*LC,y:FR+gy*LC});
+/* p: -1 yard, 0..50 shared track, 51..55 home column, 56 finished */
+function ludoXY(pl,t,p=pl.tok[t]){
+  const k=pl.corner;
+  if(p<0){const [x,y]=YARD[k];return lc(x+2+(t%2)*2,y+2+(t>>1)*2)}
+  if(p<=50){const [x,y]=TRACK[(STARTS[k]+p)%52];return lc(x+.5,y+.5)}
+  if(p<=55){const [x,y]=HOMECOL[k][p-51];return lc(x+.5,y+.5)}
+  const [x,y]=DONE[k],o=(t-1.5)*.22; return k%2?lc(x+o,y):lc(x,y+o);
+}
+
+/* ================= State ================= */
+let G=null,history=[],gen=0,busy=false,phase='idle',legal=[],hover=-1;
+const cur=()=>G.players[G.turn];
+function newGame(){
+  audio();
+  const corners=setup.count===2?[0,2]:[0,1,2,3];
+  G={mode:setup.mode,rules:{...rules[setup.mode]},speed:$('speed').value,theme:$('theme').value,
+     turn:0,sixes:0,turnStart:null,ranks:[],over:false,die:0,log:[],
+     players:setup.slots.slice(0,setup.count).map((s,i)=>({name:s.name.trim()||'Player '+(i+1),bot:s.bot,color:s.color,
+       corner:corners[i],pos:0,tok:[-1,-1,-1,-1],rerolls:rules.snl.reroll?1:0,
+       st:{rolls:0,sixes:0,ladders:0,snakes:0,caps:0,lost:0}}))};
+  history=[];
+  addLog(`New ${G.mode==='snl'?'Snakes & Ladders':'Ludo'} game. Good luck!`);
+  enterGame();
+}
+function enterGame(){
+  $('lobby').classList.add('hidden');$('victory').classList.add('hidden');$('game').classList.remove('hidden');
+  confetti.length=0;reset();resize();buildStatic();startTurn();
+}
+function reset(){gen++;busy=false;phase='idle';legal=[];hover=-1;anim.clear();fx.length=0;ghostClear();$('rerollBtns').innerHTML=''}
+function ghostClear(){hover=-1}
+function addLog(t){G.log.unshift(t);G.log.length=Math.min(G.log.length,60)}
+const STALE=Symbol('stale');
+function sleep(ms){const g=gen;return new Promise((res,rej)=>setTimeout(()=>g===gen?res():rej(STALE),ms))}
+function tween(ms,fn){const g=gen,t0=performance.now();return new Promise((res,rej)=>{(function step(){
+  if(g!==gen)return rej(STALE);const k=Math.min(1,(performance.now()-t0)/ms);fn(k);k<1?requestAnimationFrame(step):res()})()})}
+const guard=p=>p.catch(e=>{if(e!==STALE)throw e});
+
+/* ================= Turn flow ================= */
+function startTurn(){
+  if(G.over)return showVictory();
+  phase='roll';legal=[];ui();
+  if(cur().bot)guard(sleep(SPEEDS[G.speed]).then(roll));
+}
+function humanRoll(){if(G&&!G.over&&phase==='roll'&&!cur().bot)guard(roll())}
+async function roll(){
+  if(phase!=='roll')return;
+  const p=cur();
+  if(!p.bot){history.push(JSON.stringify(G));if(history.length>40)history.shift()}
+  phase='moving';ui();
+  let v=await throwDie(p);
+  if(G.mode==='snl'&&p.rerolls>0&&p.pos+v<=100&&await wantsReroll(p,v)){
+    p.rerolls--;addLog(`${p.name} used the re-roll on a ${v}.`);v=await throwDie(p);
+  }
+  if(v===6){G.sixes++;p.st.sixes++}else G.sixes=0;
+  G.mode==='snl'?await snlMove(p,v):await ludoRoll(p,v);
+}
+async function throwDie(p){
+  sfx('dice');const v=1+Math.floor(Math.random()*6);
+  spinDie(v);await sleep(780);
+  G.die=v;p.st.rolls++;ui();
+  if(v===6){sfx('six');const b=$('stage');b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');
+    burst(W()/2,H()/2,'#ffd66b',46,7)}
+  return v;
+}
+function wantsReroll(p,v){
+  let dest=p.pos+v;
+  if(p.bot)return Promise.resolve(!!SNAKES[dest]);      // the bot's risk awareness
+  return new Promise(res=>{
+    $('hint').textContent=`You rolled ${v}. Keep it, or spend your re-roll?`;
+    $('rerollBtns').innerHTML=`<button id="keep">Keep ${v}</button><button id="again2">Re-roll</button>`;
+    const done=x=>{$('rerollBtns').innerHTML='';res(x)};
+    $('keep').onclick=()=>done(false);$('again2').onclick=()=>done(true);
+  });
+}
+function endTurn(again){
+  if(G.over)return showVictory();
+  const p=cur();
+  if(!again||G.ranks.includes(G.turn)){
+    G.sixes=0;G.turnStart=null;
+    do G.turn=(G.turn+1)%G.players.length;while(G.ranks.includes(G.turn));
+  } else addLog(`${p.name} rolls again.`);
+  startTurn();
+}
+function finishPlayer(i){
+  G.ranks.push(i);addLog(`🏁 ${G.players[i].name} finishes in place ${G.ranks.length}!`);
+  if(!G.rules.playOut||G.ranks.length>=G.players.length-1){
+    const rest=G.players.map((_,k)=>k).filter(k=>!G.ranks.includes(k)).sort((a,b)=>score(b)-score(a));
+    G.ranks.push(...rest);G.over=true;
+  }
+}
+const score=i=>{const p=G.players[i];return G.mode==='snl'?p.pos:p.tok.reduce((s,x)=>s+x+1,0)};
+
+/* ---------- Snakes & Ladders ---------- */
+async function snlMove(p,v){
+  const i=G.turn;
+  if(G.turnStart===null)G.turnStart=p.pos;
+  if(G.sixes===3&&G.rules.triple6){
+    addLog(`${p.name} rolled three 6s: back to ${G.turnStart||'start'}.`);sfx('no');
+    float(p.pos?cellXY(p.pos):dockXY(i),'Triple 6!','#ff5d5d');
+    await slideTo(i,p.pos?cellXY(p.pos):dockXY(i),G.turnStart?cellXY(G.turnStart):dockXY(i),600,60);
+    p.pos=G.turnStart;anim.delete('s'+i);return endTurn(false);
+  }
+  let dest=p.pos+v,path=[];
+  if(dest>100&&G.rules.finish==='exact'){
+    addLog(`${p.name} rolled ${v}; needs exactly ${100-p.pos}.`);sfx('no');await sleep(350);
+    return endTurn(v===6&&G.rules.extra6);
+  }
+  for(let n=p.pos+1;n<=Math.min(dest,100);n++)path.push(n);
+  if(dest>100&&G.rules.finish==='bounce'){for(let n=99;n>=200-dest;n--)path.push(n);dest=200-dest}
+  dest=Math.min(dest,100);
+  let from=p.pos?cellXY(p.pos):dockXY(i);
+  for(const n of path){const to=cellXY(n);await hop('s'+i,from,to);from=to}
+  addLog(`${p.name} rolled ${v} → ${dest}.`);
+  p.pos=dest;
+  if(LADDERS[dest]){
+    const top=LADDERS[dest];sfx('ladder');p.st.ladders++;float(cellXY(dest),'Ladder!','#ffd66b');
+    const a=cellXY(dest),b=cellXY(top);
+    await tween(900,k=>{const e=ease(k),x=a.x+(b.x-a.x)*e,y=a.y+(b.y-a.y)*e;anim.set('s'+i,{x,y,lift:4+Math.abs(Math.sin(k*22))*5});
+      if(Math.random()<.5)burst(x,y,'#ffe9a3',1,2)});
+    p.pos=top;addLog(`🪜 ${p.name} climbs ${dest} → ${top}.`);
+  } else if(SNAKES[dest]){
+    const tail=SNAKES[dest],pts=snakePts[dest];sfx('snake');p.st.snakes++;
+    fx.push({type:'flash',t:0,life:40});float(cellXY(dest),'Snake!','#ff5d5d');
+    await tween(1150,k=>{const f=ease(k)*(pts.length-1),j=Math.floor(f),a=pts[j],b=pts[Math.min(j+1,pts.length-1)];
+      anim.set('s'+i,{x:a.x+(b.x-a.x)*(f-j),y:a.y+(b.y-a.y)*(f-j),lift:0})});
+    p.pos=tail;addLog(`🐍 ${p.name} slides ${dest} → ${tail}.`);
+  }
+  anim.delete('s'+i);
+  if(p.pos===100){sfx('home');finishPlayer(i)}
+  endTurn(v===6&&G.rules.extra6);
+}
+const dockXY=i=>({x:FR+40+i*56,y:FR+SC*10+FR/2+22});
+
+/* ---------- Ludo ---------- */
+function movable(p,v){
+  return p.tok.map((x,t)=>{
+    if(x===56)return null;
+    if(x<0)return (v===6||!G.rules.six)?{t,to:0}:null;
+    return x+v<=56?{t,to:x+v}:null;
+  }).filter(Boolean);
+}
+const globalSq=(p,x)=>(STARTS[p.corner]+x)%52;
+const isSafe=g=>G.rules.safe&&(STARS.includes(g)||STARTS.includes(g));
+function victims(p,to){
+  if(to<0||to>50)return [];
+  const g=globalSq(p,to);if(isSafe(g))return [];
+  const out=[];
+  G.players.forEach((o,pi)=>{if(o!==p)o.tok.forEach((x,t)=>{if(x>=0&&x<=50&&globalSq(o,x)===g)out.push({pi,t})})});
+  return out;
+}
+function threatened(p,x){ // could any opponent hit this square next turn?
+  if(x<0||x>50)return false;
+  const g=globalSq(p,x);if(isSafe(g))return false;
+  return G.players.some(o=>o!==p&&o.tok.some(y=>{
+    if(y>=0&&y<=50){const d=(g-globalSq(o,y)+52)%52;if(d>=1&&d<=6&&y+d<=50)return true}
+    return false}));
+}
+function botPick(p,moves){
+  const out=p.tok.filter(x=>x>=0&&x<56).length;
+  const rivals=G.players.some(o=>o!==p&&o.tok.some(x=>x>=0&&x<=50));
+  let best=null,bs=-1e9;
+  for(const m of moves){
+    const x=p.tok[m.t];let s=0;
+    if(x<0)s=(out===0||(rivals&&out<2))?BOT.escape:BOT.exitCalm;   // "threatened" = short of tokens in play
+    else if(victims(p,m.to).length)s=BOT.capture;
+    else if((m.to>50&&x<=50)||m.to===56)s=BOT.home;
+    else if(m.to<=50&&isSafe(globalSq(p,m.to)))s=BOT.safe;
+    else s=BOT.advance;
+    s+=Math.max(x,0)*BOT.perStep+(threatened(p,m.to)?BOT.danger:0);
+    if(s>bs){bs=s;best=m}
+  }
+  return best;
+}
+async function ludoRoll(p,v){
+  if(G.sixes===3&&G.rules.triple6){addLog(`${p.name} rolled three 6s and loses the turn.`);sfx('no');await sleep(700);return endTurn(false)}
+  const moves=movable(p,v);
+  if(!moves.length){addLog(`${p.name} rolled ${v}: no move.`);sfx('no');await sleep(600);return endTurn(v===6&&G.rules.extra6)}
+  legal=moves;phase='pick';ui();
+  if(p.bot){await sleep(SPEEDS[G.speed]);return ludoMove(botPick(p,moves))}
+  const spots=new Set(moves.map(m=>p.tok[m.t]));
+  if(spots.size===1){await sleep(300);if(phase==='pick')return ludoMove(moves[0])} // only one real choice
+}
+function choose(t){
+  if(phase!=='pick'||cur().bot)return;
+  const m=legal.find(m=>m.t===t);if(m)guard(ludoMove(m));
+}
+async function ludoMove(m){
+  if(phase!=='pick')return;
+  const p=cur(),pi=G.turn,v=G.die,key='l'+pi+'-'+m.t,x=p.tok[m.t];
+  phase='moving';legal=[];hover=-1;ui();
+  let from=ludoXY(p,m.t);
+  for(let q=x<0?0:x+1;q<=m.to;q++){const to=ludoXY(p,m.t,q);await hop(key,from,to);from=to}
+  const hit=victims(p,m.to);
+  p.tok[m.t]=m.to;anim.delete(key);
+  addLog(x<0?`${p.name} rolled ${v} and brings out token ${m.t+1}.`:`${p.name} moves token ${m.t+1} by ${v}.`);
+  if(hit.length){
+    sfx('capture');p.st.caps+=hit.length;
+    float(from,'Captured!','#ff5d5d');burst(from.x,from.y,'#ff8a7a',30,6);
+    for(const h of hit){
+      const o=G.players[h.pi],k='l'+h.pi+'-'+h.t,home=ludoXY(o,h.t,-1);
+      o.st.lost++;addLog(`💥 ${p.name} captures ${o.name}'s token. -1`);
+      float({x:from.x,y:from.y+28},'-1',COLORS[o.color].l);
+      await slideTo(k,from,home,650,110);o.tok[h.t]=-1;anim.delete(k);
+    }
+  }
+  let bonus=(v===6&&G.rules.extra6)||(hit.length&&G.rules.extraCap);
+  if(m.to===56){
+    sfx('home');burst(from.x,from.y,COLORS[p.color].l,40,6);float(from,'Home!','#ffd66b');
+    if(G.rules.extraHome)bonus=true;
+    if(p.tok.every(y=>y===56)){finishPlayer(pi);bonus=false}
+  }
+  if(bonus&&!G.over)float(ludoXY(p,m.t),'Bonus roll!','#8dffb0',34);
+  endTurn(bonus);
+}
+
+/* ================= Animation helpers ================= */
+const anim=new Map(),fx=[],confetti=[];
+const ease=k=>k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+async function hop(key,a,b){
+  sfx('hop');
+  await tween(HOP[G.speed],k=>{const e=ease(k);anim.set(key,{x:a.x+(b.x-a.x)*e,y:a.y+(b.y-a.y)*e,lift:Math.sin(Math.PI*k)*22})});
+}
+function slideTo(key,a,b,ms,arc){ // knockback: big arc then a small bounce
+  if(typeof key==='number')key='s'+key;
+  return tween(ms,k=>{const m=Math.min(1,k/.8),e=ease(m);
+    anim.set(key,{x:a.x+(b.x-a.x)*e,y:a.y+(b.y-a.y)*e,lift:k<.8?Math.sin(Math.PI*m)*arc:Math.sin(Math.PI*(k-.8)/.2)*14})});
+}
+function burst(x,y,c,n,sp){for(let i=0;i<n;i++){const a=Math.random()*7,s=Math.random()*sp;
+  fx.push({type:'p',x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,c,t:0,life:28+Math.random()*26})}}
+function float(pt,text,c,dy=0){fx.push({type:'txt',x:pt.x,y:pt.y-20-dy,text,c,t:0,life:75})}
+
+/* ================= Drawing ================= */
+const cv=$('board'),ctx=cv.getContext('2d'),back=document.createElement('canvas');
+let DPR=1,scale=1,snakePts={};
+function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
+function lin(c,x0,y0,x1,y1,...stops){const g=c.createLinearGradient(x0,y0,x1,y1);stops.forEach((s,i)=>g.addColorStop(i/(stops.length-1),s));return g}
+function txt(c,s,x,y,size,color,align='center',weight=700){c.font=`${weight} ${size}px system-ui,sans-serif`;c.fillStyle=color;c.textAlign=align;c.textBaseline='middle';c.fillText(s,x,y)}
+function bevel(c,x,y,w,h,fill){
+  c.fillStyle=fill;c.fillRect(x,y,w,h);
+  c.fillStyle='#ffffffb0';c.fillRect(x,y,w,2);c.fillRect(x,y,2,h);
+  c.fillStyle='#00000030';c.fillRect(x,y+h-2,w,2);c.fillRect(x+w-2,y,2,h);
+}
+function star(c,x,y,r,fill){c.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,q=i%2?r*.45:r;c.lineTo(x+Math.cos(a)*q,y+Math.sin(a)*q)}c.closePath();c.fillStyle=fill;c.fill();c.strokeStyle='#0006';c.lineWidth=1.5;c.stroke()}
+function buildStatic(){
+  const w=W(),h=H(),th=THEMES[G.theme];
+  back.width=w*DPR*scale;back.height=h*DPR*scale;
+  const c=back.getContext('2d');c.setTransform(DPR*scale,0,0,DPR*scale,0,0);
+  c.fillStyle=lin(c,0,0,w,h,th.frame[0],th.frame[1],th.frame[0],th.frame[1]);c.fillRect(0,0,w,h);
+  c.strokeStyle=th.grain;c.globalAlpha=.22;        // wood / stone grain
+  for(let y=4;y<h;y+=7){c.lineWidth=1+(y%3);c.beginPath();c.moveTo(0,y);c.bezierCurveTo(w*.3,y+6*Math.sin(y),w*.7,y-6*Math.cos(y),w,y+3);c.stroke()}
+  c.globalAlpha=1;
+  const inner=(G.mode==='snl'?SC*10:LC*15);
+  c.shadowColor='#000a';c.shadowBlur=18;c.shadowOffsetY=5;c.fillStyle=th.paper;c.fillRect(FR,FR,inner,inner);c.shadowColor='transparent';
+  const n=G.mode==='snl'?10:15,cs=inner/n;
+  for(let i=0;i<n;i++){
+    const col=String.fromCharCode(65+i),row=G.mode==='snl'?n-i:i+1;
+    txt(c,col,FR+cs*(i+.5),FR/2,14,th.label);txt(c,row,FR/2,FR+cs*(i+.5),14,th.label);
+    txt(c,row,FR+inner+FR/2,FR+cs*(i+.5),14,th.label);
+    if(G.mode==='ludo')txt(c,col,FR+cs*(i+.5),FR+inner+FR/2,14,th.label);
+  }
+  c.strokeStyle='#e8c46c';c.lineWidth=3;c.strokeRect(FR-4,FR-4,inner+8,inner+8);
+  G.mode==='snl'?drawSnl(c,th):drawLudo(c,th);
+}
+function drawSnl(c,th){
+  for(let n=1;n<=100;n++){
+    const {x,y}=cellXY(n),h=SC/2;
+    const tint=LADDERS[n]?'#ffe59a':SNAKES[n]?'#f7b5a6':(Math.floor((n-1)/10)+(n-1)%10)%2?th.tileB:th.tileA;
+    bevel(c,x-h,y-h,SC,SC,tint);
+    txt(c,n,x-h+7,y-h+13,15,th.ink,'left');
+    if(n===1||n===100){
+      c.beginPath();c.arc(x,y+6,24,0,7);c.fillStyle=n===1?'#2fa95a':'#e6a62c';c.fill();c.lineWidth=3;c.strokeStyle='#fff';c.stroke();
+      if(n===100)star(c,x,y+1,11,'#fff');
+      txt(c,n===1?'START':'END',x,n===1?y+7:y+19,11,'#fff');
+    }
+  }
+  for(const a in LADDERS)ladder(c,cellXY(+a),cellXY(LADDERS[a]));
+  snakePts={};const skins=[['#57b84a','#1f6a2c','#d9f27a'],['#e2604a','#8a1f1f','#ffd27a'],['#8c5ad0','#41207a','#f0b8ff'],['#2ea7b0','#0f5563','#bff3d0']];
+  Object.keys(SNAKES).forEach((h,i)=>{snakePts[h]=snakeCurve(cellXY(+h),cellXY(SNAKES[h]),i);snake(c,snakePts[h],skins[i%4])});
+  txt(c,'◂ START',FR+SC*10-60,dockXY(0).y,15,th.label);
+}
+function ladder(c,a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len,nx=-uy*16,ny=ux*16;
+  c.save();c.lineCap='round';c.shadowColor='#0007';c.shadowBlur=6;c.shadowOffsetX=5;c.shadowOffsetY=7;
+  for(let d=16;d<len-6;d+=22){const x=a.x+ux*d,y=a.y+uy*d;
+    c.beginPath();c.moveTo(x+nx,y+ny);c.lineTo(x-nx,y-ny);c.strokeStyle='#7c4a1c';c.lineWidth=8;c.stroke();
+    c.shadowColor='transparent';c.strokeStyle='#e0a758';c.lineWidth=3;c.stroke();c.shadowColor='#0007'}
+  for(const s of[1,-1]){
+    const x0=a.x+nx*s,y0=a.y+ny*s,x1=b.x+nx*s,y1=b.y+ny*s;
+    c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.strokeStyle='#6b3d14';c.lineWidth=9;c.stroke();
+    c.shadowColor='transparent';c.strokeStyle='#c9873f';c.lineWidth=5;c.stroke();c.strokeStyle='#ffdc9a';c.lineWidth=1.5;c.stroke();
+    for(const [x,y] of[[x0,y0],[x1,y1]]){c.beginPath();c.arc(x,y,6,0,7);c.fillStyle='#f4c35a';c.fill();c.strokeStyle='#7a5410';c.lineWidth=2;c.stroke()}
+    c.shadowColor='#0007';
+  }
+  c.restore();
+}
+function snakeCurve(a,b,i){ // cubic bezier from head to tail plus a wiggle
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len,s=i%2?1:-1,o=Math.min(60,len*.18)*s;
+  const c1={x:a.x+dx*.3+nx*o,y:a.y+dy*.3+ny*o},c2={x:a.x+dx*.7-nx*o,y:a.y+dy*.7-ny*o},pts=[];
+  for(let k=0;k<=90;k++){const t=k/90,u=1-t,w=Math.sin(t*Math.PI*(len>330?5:3))*11*Math.sin(t*Math.PI);
+    pts.push({x:u*u*u*a.x+3*u*u*t*c1.x+3*u*t*t*c2.x+t*t*t*b.x+nx*w,y:u*u*u*a.y+3*u*u*t*c1.y+3*u*t*t*c2.y+t*t*t*b.y+ny*w})}
+  return pts;
+}
+function snake(c,p,[col,dark,spot]){
+  const rad=k=>13*(1-k/p.length)+2.5;
+  const dot=(x,y,r,f)=>{c.beginPath();c.arc(x,y,r,0,7);c.fillStyle=f;c.fill()};
+  p.forEach((q,k)=>dot(q.x+5,q.y+7,rad(k),'#0000002e'));
+  p.forEach((q,k)=>dot(q.x,q.y,rad(k)+1.6,dark));
+  p.forEach((q,k)=>dot(q.x,q.y,rad(k),col));
+  p.forEach((q,k)=>dot(q.x-2,q.y-3,rad(k)*.38,'#ffffff38'));
+  for(let k=6;k<p.length-4;k+=4){const q=p[k],n=p[k+1],ang=Math.atan2(n.y-q.y,n.x-q.x),r=rad(k);
+    c.strokeStyle=dark;c.lineWidth=1.3;for(const off of[-.45,.45]){c.beginPath();c.arc(q.x-Math.sin(ang)*r*off,q.y+Math.cos(ang)*r*off,r*.4,ang-1.4,ang+1.4);c.stroke()}
+    if(k%8===6)dot(q.x,q.y,r*.3,spot)}
+  const h=p[0],n=p[5],ang=Math.atan2(h.y-n.y,h.x-n.x);
+  c.save();c.translate(h.x,h.y);c.rotate(ang);
+  c.strokeStyle='#d5203c';c.lineWidth=2.5;c.beginPath();c.moveTo(18,0);c.lineTo(30,0);c.lineTo(37,-5);c.moveTo(30,0);c.lineTo(37,5);c.stroke();
+  c.beginPath();c.ellipse(5,0,19,14,0,0,7);c.fillStyle=lin(c,0,-14,0,14,spot,col,dark);c.fill();c.strokeStyle=dark;c.lineWidth=2;c.stroke();
+  for(const s of[-1,1]){dot(9,6.5*s,4.6,'#fff');dot(10.5,6.5*s,2.4,'#111');dot(20,3*s,1.2,dark)}
+  c.restore();
+}
+function drawLudo(c,th){
+  const owner=k=>G.players.find(p=>p.corner===k);
+  const free=[1,3,2,0,4,5].filter(i=>!G.players.some(p=>p.color===i));
+  const cols=[0,1,2,3].map(k=>owner(k)?COLORS[owner(k).color]:COLORS[free.shift()]);
+  const cell=(x,y,f)=>{const q=lc(x,y);bevel(c,q.x+1,q.y+1,LC-2,LC-2,f)};
+  YARD.forEach(([x,y],k)=>{
+    const q=lc(x,y),s=LC*6,col=cols[k];
+    c.fillStyle=lin(c,q.x,q.y,q.x+s,q.y+s,col.l,col.c,col.d);c.fillRect(q.x,q.y,s,s);
+    c.save();c.shadowColor='#0007';c.shadowBlur=10;c.shadowOffsetY=5;rr(c,q.x+42,q.y+42,s-84,s-84,24);c.fillStyle=th.paper;c.fill();c.restore();
+    for(let t=0;t<4;t++){const h=lc(x+2+(t%2)*2,y+2+(t>>1)*2);c.beginPath();c.arc(h.x,h.y,25,0,7);
+      c.fillStyle=lin(c,h.x,h.y-25,h.x,h.y+25,col.d,col.l);c.fill();c.lineWidth=3;c.strokeStyle='#fff';c.stroke()}
+    txt(c,owner(k)?owner(k).name:'',q.x+s/2,q.y+21,18,'#fff');
+    if(!owner(k)){c.fillStyle='#10131f66';c.fillRect(q.x,q.y,s,s)}
+  });
+  TRACK.forEach(([x,y],i)=>{
+    const k=STARTS.indexOf(i);cell(x,y,k>=0?cols[k].c:(x+y)%2?th.tileA:th.paper);
+    const q=lc(x+.5,y+.5);
+    if(STARS.includes(i)||k>=0){ if(G.rules.safe)star(c,q.x,q.y,17,k>=0?'#fff':'#f4c35a') }
+  });
+  HOMECOL.forEach((col,k)=>{col.forEach(([x,y])=>cell(x,y,cols[k].c));
+    const q=lc(col[0][0]+.5,col[0][1]+.5);c.save();c.translate(q.x,q.y);c.rotate(k*Math.PI/2);
+    c.beginPath();c.moveTo(-12,-6);c.lineTo(1,-6);c.lineTo(1,-14);c.lineTo(17,0);c.lineTo(1,14);c.lineTo(1,6);c.lineTo(-12,6);c.closePath();c.fillStyle='#ffffffe0';c.fill();c.restore()});
+  const m=lc(7.5,7.5),h=LC*1.5,cr=[[-h,-h],[h,-h],[h,h],[-h,h]];
+  [[3,0],[0,1],[1,2],[2,3]].forEach(([a,b],k)=>{ // left, top, right, bottom wedges
+    c.beginPath();c.moveTo(m.x,m.y);c.lineTo(m.x+cr[a][0],m.y+cr[a][1]);c.lineTo(m.x+cr[b][0],m.y+cr[b][1]);c.closePath();
+    c.fillStyle=lin(c,m.x+(cr[a][0]+cr[b][0])/2,m.y+(cr[a][1]+cr[b][1])/2,m.x,m.y,cols[k].c,cols[k].l);c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.stroke()});
+  star(c,m.x,m.y,24,'#ffd66b');
+}
+function pawn(x,y,col,label,r=16,lift=0){
+  ctx.save();
+  ctx.beginPath();ctx.ellipse(x+3,y+r*.65,r*(1-lift/300),r*.42,0,0,7);ctx.fillStyle='#0006';ctx.fill();
+  y-=lift;
+  ctx.beginPath();ctx.ellipse(x,y+r*.45,r,r*.55,0,0,7);ctx.fillStyle=col.d;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.stroke();
+  const g=ctx.createRadialGradient(x-r*.3,y-r*.7,2,x,y-r*.3,r*1.1);g.addColorStop(0,col.l);g.addColorStop(.55,col.c);g.addColorStop(1,col.d);
+  ctx.beginPath();ctx.arc(x,y-r*.3,r*.82,0,7);ctx.fillStyle=g;ctx.fill();ctx.lineWidth=1.5;ctx.stroke();
+  txt(ctx,label,x,y-r*.28,r*.85,'#fff');
+  ctx.restore();
+}
+function tokenList(){ // screen position of every token; stacked tokens fan out
+  const list=[];
+  G.players.forEach((p,pi)=>{
+    if(G.mode==='snl')list.push({key:'s'+pi,pi,t:0,at:p.pos?cellXY(p.pos):dockXY(pi),spot:p.pos?'c'+p.pos:'d'+pi,label:p.name[0].toUpperCase()});
+    else p.tok.forEach((x,t)=>list.push({key:'l'+pi+'-'+t,pi,t,at:ludoXY(p,t),
+      spot:x<0||x===56?'u'+pi+t:x<=50?'g'+globalSq(p,x):'h'+pi+x,label:t+1}));
+  });
+  const groups={};list.forEach(k=>{if(!anim.has(k.key))(groups[k.spot]=groups[k.spot]||[]).push(k)});
+  for(const k of list){
+    const a=anim.get(k.key),g=groups[k.spot];
+    k.r=G.mode==='snl'?19:17;k.x=k.at.x;k.y=k.at.y;k.lift=0;
+    if(a){k.x=a.x;k.y=a.y;k.lift=a.lift}
+    else if(g.length>1){const i=g.indexOf(k),ang=i/g.length*Math.PI*2+Math.PI,d=G.mode==='snl'?18:12;
+      k.x+=Math.cos(ang)*d;k.y+=Math.sin(ang)*d;k.r*=.74}
+  }
+  return list;
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  drawConfetti();
+  if(!G||$('game').classList.contains('hidden'))return;
+  const s=DPR*scale;ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(back,0,0);ctx.setTransform(s,0,0,s,0,0);
+  const list=tokenList(),p=cur(),col=COLORS[p.color],pulse=(Math.sin(now/170)+1)/2;
+  ctx.save();ctx.lineWidth=5;ctx.strokeStyle=col.c;ctx.shadowColor=col.l;ctx.shadowBlur=18;ctx.globalAlpha=.55+pulse*.45;
+  if(!G.over){
+    if(G.mode==='ludo'){const [x,y]=YARD[p.corner],q=lc(x,y);ctx.strokeStyle='#fff';ctx.strokeRect(q.x+3,q.y+3,LC*6-6,LC*6-6)}
+    else{const q=p.pos?cellXY(p.pos):dockXY(G.turn);ctx.beginPath();ctx.arc(q.x,q.y,27+pulse*4,0,7);ctx.stroke()}
+  }
+  ctx.restore();
+  if(phase==='pick'&&!p.bot&&hover>=0){        // ghost destination preview
+    const m=legal.find(m=>m.t===hover);
+    if(m){const x=p.tok[m.t];
+      for(let q=x<0?0:x+1;q<m.to;q++){const d=ludoXY(p,m.t,q);ctx.beginPath();ctx.arc(d.x,d.y,5,0,7);ctx.fillStyle=col.d;ctx.fill()}
+      const d=ludoXY(p,m.t,m.to);ctx.globalAlpha=.5;pawn(d.x,d.y,col,m.t+1);ctx.globalAlpha=1;
+      ctx.setLineDash([6,5]);ctx.lineWidth=3;ctx.strokeStyle='#111';ctx.beginPath();ctx.arc(d.x,d.y,23,0,7);ctx.stroke();ctx.setLineDash([])}
+  }
+  list.sort((a,b)=>(a.lift>0)-(b.lift>0)||(a.pi===G.turn)-(b.pi===G.turn)||a.y-b.y);
+  for(const k of list){
+    if(phase==='pick'&&!p.bot&&k.pi===G.turn&&legal.some(m=>m.t===k.t)){
+      ctx.beginPath();ctx.arc(k.x,k.y,k.r+5+pulse*6,0,7);ctx.lineWidth=4;ctx.strokeStyle=`rgba(20,20,30,${1-pulse*.6})`;ctx.stroke();
+      ctx.beginPath();ctx.arc(k.x,k.y,k.r+3+pulse*6,0,7);ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.stroke()}
+    pawn(k.x,k.y,COLORS[G.players[k.pi].color],k.label,k.r,k.lift);
+  }
+  for(let i=fx.length-1;i>=0;i--){
+    const f=fx[i];f.t++;const a=Math.max(0,1-f.t/f.life);
+    if(f.type==='p'){f.x+=f.vx;f.y+=f.vy;f.vy+=.12;ctx.globalAlpha=a;star(ctx,f.x,f.y,6,f.c)}
+    else if(f.type==='flash'){ctx.globalAlpha=(Math.floor(f.t/8)%2?0:.28)*a;ctx.fillStyle='#ff1f2f';ctx.fillRect(0,0,W(),H())}
+    else{ctx.globalAlpha=Math.min(1,a*2);const x=Math.max(80,Math.min(W()-80,f.x)),y=f.y-f.t*.6;
+      ctx.font='900 26px system-ui';ctx.textAlign='center';ctx.lineWidth=6;ctx.strokeStyle='#14101f';ctx.strokeText(f.text,x,y);ctx.fillStyle=f.c;ctx.fillText(f.text,x,y)}
+    ctx.globalAlpha=1;if(f.t>=f.life)fx.splice(i,1);
+  }
+}
+function drawConfetti(){
+  const c=$('confetti'),x=c.getContext('2d');
+  if(c.width!==innerWidth||c.height!==innerHeight){c.width=innerWidth;c.height=innerHeight}
+  x.clearRect(0,0,c.width,c.height);
+  for(let i=confetti.length-1;i>=0;i--){const q=confetti[i];q.x+=q.vx+Math.sin(q.y/30);q.y+=q.vy;q.a+=.15;
+    x.save();x.translate(q.x,q.y);x.rotate(q.a);x.fillStyle=q.c;x.fillRect(-4,-6,8,12*Math.abs(Math.cos(q.a)));x.restore();
+    if(q.y>c.height+10)confetti.splice(i,1)}
+}
+function resize(){
+  if(!G)return;
+  const wide=innerWidth>860,aw=Math.min(innerWidth,1240)-(wide?320+16+28:16),ah=wide?innerHeight-28:innerHeight*.75;
+  const css=Math.max(280,Math.min(aw,ah*W()/H()));
+  DPR=Math.min(2,window.devicePixelRatio||1);scale=Math.min(css,aw)/W();
+  cv.style.width=W()*scale+'px';cv.style.height=H()*scale+'px';cv.width=W()*DPR*scale;cv.height=H()*DPR*scale;
+}
+addEventListener('resize',()=>{if(G){resize();buildStatic()}});
+
+/* ================= Dice ================= */
+const PIPS={1:[5],2:[3,7],3:[3,5,7],4:[1,3,7,9],5:[1,3,5,7,9],6:[1,3,4,6,7,9]};
+const FACE={1:'rotateY(0deg)',6:'rotateY(180deg)',3:'rotateY(90deg)',4:'rotateY(-90deg)',2:'rotateX(90deg)',5:'rotateX(-90deg)'};
+const SHOW={1:[0,0],6:[0,180],3:[0,-90],4:[0,90],2:[-90,0],5:[90,0]};
+$('cube').innerHTML=Object.keys(FACE).map(n=>`<div class="face" style="transform:${FACE[n]} translateZ(42px)">${PIPS[n].map(i=>`<i class="pip" style="grid-area:${Math.ceil(i/3)}/${(i-1)%3+1}"></i>`).join('')}</div>`).join('');
+let spins=0;
+function spinDie(v){spins+=2;const [x,y]=SHOW[v];$('cube').style.transform=`rotateX(${spins*360+x-8}deg) rotateY(${spins*360+y+10}deg)`}
+
+/* ================= HUD ================= */
+function ui(){
+  const p=cur(),col=COLORS[p.color];
+  document.documentElement.style.setProperty('--turn',col.c);
+  $('who').textContent=`${p.bot?'🤖':'🙂'} ${p.name}'s turn`;
+  $('hint').textContent=phase==='roll'?(p.bot?'Bot is thinking…':'Tap the die or press Space'):phase==='pick'?(p.bot?'Bot is choosing…':'Pick a glowing token (or press 1–4)'):'Moving…';
+  $('last').firstChild.textContent=G.die||'–';
+  $('roll').disabled=phase!=='roll'||p.bot||G.over;
+  $('tokenBtns').innerHTML=phase==='pick'&&!p.bot?legal.map(m=>`<button data-t="${m.t}">Token ${m.t+1}</button>`).join(''):'';
+  $('undo').disabled=!G.rules.undo||!history.length;
+  $('plist').innerHTML=G.players.map((q,i)=>`<div><i style="background:${COLORS[q.color].c}"></i>${i===G.turn?'<b>'+esc(q.name)+'</b>':esc(q.name)}<span>${G.mode==='snl'
+    ?'Square '+q.pos+(G.rules.reroll?` · re-roll ${q.rerolls}`:''):q.tok.filter(x=>x===56).length+'/4 home'}</span></div>`).join('');
+  $('log').innerHTML=G.log.map(l=>`<li>${esc(l)}</li>`).join('');
+}
+function showVictory(){
+  phase='over';ui();const w=G.players[G.ranks[0]],snl=G.mode==='snl';
+  $('winTitle').textContent=`🏆 ${w.name} wins!`;
+  $('stats').innerHTML=`<tr><th>#</th><th>Player</th><th>Rolls</th><th>6s</th><th>${snl?'Ladders':'Captures'}</th><th>${snl?'Snakes':'Lost'}</th></tr>`+
+    G.ranks.map((i,r)=>{const p=G.players[i];return `<tr><td>${['🥇','🥈','🥉','4'][r]}</td><td style="color:${COLORS[p.color].l}">${esc(p.name)}</td><td>${p.st.rolls}</td><td>${p.st.sixes}</td><td>${snl?p.st.ladders:p.st.caps}</td><td>${snl?p.st.snakes:p.st.lost}</td></tr>`}).join('');
+  $('victory').classList.remove('hidden');sfx('win');
+  confetti.length=0;for(let i=0;i<180;i++)confetti.push({x:Math.random()*innerWidth,y:-Math.random()*innerHeight,vx:Math.random()*2-1,vy:2+Math.random()*3,a:Math.random()*6,c:COLORS[i%6].c});
+}
+
+/* ================= Controls ================= */
+function muteLabel(){$('mute').textContent=muted?'🔇 Unmute (M)':'🔊 Mute (M)';$('sound').checked=!muted}
+function toLobby(){reset();G=null;confetti.length=0;$('game').classList.add('hidden');$('victory').classList.add('hidden');$('lobby').classList.remove('hidden')}
+function undo(){
+  if(!G||!G.rules.undo||!history.length)return;
+  G=JSON.parse(history.pop());reset();addLog('↶ Move undone.');startTurn();
+}
+$('start').onclick=newGame;
+$('roll').onclick=humanRoll;$('diceWrap').onclick=humanRoll;
+$('undo').onclick=undo;
+$('restart').onclick=newGame;$('again').onclick=newGame;
+$('quit').onclick=toLobby;$('toLobby').onclick=toLobby;
+$('mute').onclick=()=>{muted=!muted;muteLabel()};
+$('tokenBtns').onclick=e=>{const t=e.target.dataset.t;if(t!==undefined)choose(+t)};
+$('tokenBtns').onpointerover=e=>{const t=e.target.dataset.t;hover=t===undefined?-1:+t};
+function hit(e){
+  if(!G||G.mode!=='ludo'||phase!=='pick'||cur().bot)return -1;
+  const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/scale,y=(e.clientY-r.top)/scale;
+  let best=-1,bd=34;
+  for(const k of tokenList())if(k.pi===G.turn&&legal.some(m=>m.t===k.t)){const d=Math.hypot(k.x-x,k.y-6-y);if(d<bd){bd=d;best=k.t}}
+  return best;
+}
+cv.onpointermove=e=>{hover=hit(e);cv.style.cursor=hover>=0?'pointer':'default'};
+cv.onpointerleave=()=>hover=-1;
+cv.onclick=e=>{const t=hit(e);if(t>=0)choose(t)};
+addEventListener('keydown',e=>{
+  if(e.target.matches('input[type=text],select')||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='Escape')$('rules').classList.add('hidden');
+  if(e.key==='m'||e.key==='M'){muted=!muted;muteLabel()}
+  if(!G||$('game').classList.contains('hidden')||!$('victory').classList.contains('hidden'))return;
+  if(e.code==='Space'){e.preventDefault();if(!e.repeat){if(document.activeElement)document.activeElement.blur();humanRoll()}}
+  if(/^[1-4]$/.test(e.key))choose(+e.key-1);
+});
+renderLobby();
+requestAnimationFrame(frame);
+
+/* Keep a game in progress if the hosted page reloads (no effect when opened as a file). */
+window.claude?.hot?.snapshot?.(()=>({G,history,setup,rules,muted}));
+function boot(d){
+  if(!d?.setup)return;
+  Object.assign(setup,d.setup);Object.assign(rules,d.rules);muted=d.muted;muteLabel();renderLobby();
+  if(d.G){
+    // after a reload the current player rolls again
+    G=d.G;history=d.history||[];enterGame();
+  }
+}
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data);
+</script>
+</body>
+</html>
