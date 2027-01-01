@@ -44,6 +44,8 @@ h3{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)
 #codeShow{font-size:38px;font-weight:800;letter-spacing:8px;text-align:center;color:var(--gold);user-select:all}
 #members{margin-top:10px;text-align:center}
 #netMsg{color:var(--muted);font-size:13px;margin-top:8px}
+#voiceBtn{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:4;border-radius:30px;padding:12px 18px;border:2px solid var(--gold);box-shadow:0 6px 18px #000a}
+.inroom{padding-bottom:76px}
 .guest .modes,.guest #lobby>.card:not(#online),.guest #start{display:none}
 .opts{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
 #start{font-size:19px;padding:14px}
@@ -156,6 +158,7 @@ td:nth-child(2),th:nth-child(2){text-align:left}
   <div class="row"><button class="primary" id="again">Play again</button><button id="toLobby">Lobby</button></div>
 </div></div>
 <canvas id="confetti"></canvas>
+<button id="voiceBtn" class="hidden">🎤 Join voice chat</button>
 
 <script>
 'use strict';
@@ -826,6 +829,65 @@ function submit(kind,data){ // a tap on this device
 }
 function snapshotTurn(){if(NET&&NET.host){NET.snap={G:JSON.stringify(G),step};NET.log=[]}}
 
+/* ---- voice chat: every pair of players is connected directly ---- */
+let VOICE=null;
+function voiceLabel(){
+  const b=$('voiceBtn');b.classList.toggle('hidden',!NET);document.body.classList.toggle('inroom',!!NET);
+  if(!VOICE){b.textContent='🎤 Join voice chat';return}
+  const n=VOICE.calls.size;
+  b.textContent=(VOICE.stream.getAudioTracks()[0].enabled?'🎙️ Mic on':'🔇 Mic off')+` · ${n} connected`;
+}
+async function voiceTap(){
+  if(VOICE){const t=VOICE.stream.getAudioTracks()[0];
+    VOICE.calls.forEach(c=>c.el?.play().catch(()=>{}));t.enabled=!t.enabled;return voiceLabel()}
+  const n=NET;if(!n)return;
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
+  catch(e){return alert('Could not use the microphone. Allow microphone access for this page, and open it from its https:// link.')}
+  if(NET!==n||VOICE)return stream.getTracks().forEach(t=>t.stop());
+  VOICE={stream,calls:new Map()};voiceLabel();
+  if(n.host)shareVoices();else send(n.conn,{t:'voice',id:n.peer.id});
+}
+function shareVoices(){ // host: tell everyone who is in voice chat
+  if(!NET?.host)return;
+  const ids=NET.members.map(m=>m.voice).filter(Boolean);if(VOICE)ids.push(NET.peer.id);
+  broadcast({t:'voices',ids});syncVoices(ids);
+}
+function syncVoices(ids){
+  if(NET)NET.voices=ids;
+  if(!VOICE||!NET)return;
+  const me=NET.peer.id;
+  VOICE.calls.forEach((c,id)=>{if(!ids.includes(id))endCall(id)});
+  // one side of each pair places the call, so there are never two
+  ids.forEach(id=>{if(id!==me&&me>id&&!VOICE.calls.has(id))addCall(NET.peer.call(id,VOICE.stream))});
+}
+function addCall(call){
+  if(!call||!VOICE)return;
+  const id=call.peer;endCall(id);
+  const entry={call,el:null};VOICE.calls.set(id,entry);voiceLabel();
+  call.on('stream',remote=>{
+    if(VOICE?.calls.get(id)!==entry)return;
+    if(!entry.el){entry.el=document.createElement('audio');entry.el.autoplay=true;entry.el.className='voice';document.body.appendChild(entry.el)}
+    entry.el.srcObject=remote;entry.el.play().catch(()=>{});
+  });
+  const gone=()=>{if(VOICE?.calls.get(id)===entry)endCall(id)};
+  call.on('close',gone);call.on('error',gone);
+}
+function endCall(id){
+  const e=VOICE?.calls.get(id);if(!e)return;
+  VOICE.calls.delete(id);e.call.close();e.el?.remove();voiceLabel();
+}
+function answerCalls(peer){
+  peer.on('call',call=>{
+    if(!VOICE||NET?.peer!==peer)return call.close();
+    addCall(call);call.answer(VOICE.stream);
+  });
+}
+function stopVoice(){
+  if(!VOICE)return;
+  [...VOICE.calls.keys()].forEach(endCall);VOICE.stream.getTracks().forEach(t=>t.stop());VOICE=null;
+}
+
 /* ---- room ---- */
 const PEER_URLS=[PEER_JS,'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js','https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
 async function loadPeer(){ // try each mirror in turn
@@ -841,6 +903,7 @@ const BLOCKED='Online play is blocked here. Open the game from its web link (htt
 const myName=()=>$('myName').value.trim().slice(0,14);
 const newCode=()=>Array.from({length:5},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*31)]).join('');
 function showRoom(){
+  voiceLabel();
   $('netIdle').classList.toggle('hidden',!!NET);$('netRoom').classList.toggle('hidden',!NET);
   document.body.classList.toggle('guest',!!NET&&!NET.host);
   $('start').textContent=NET?'Start online game':'Start game';
@@ -864,7 +927,7 @@ async function createRoom(tries=0){
   if(NET)return;
   const code=newCode(),peer=new Peer(ROOM_PREFIX+code);
   NET={host:true,peer,code,seat:0,members:[],away:new Set(),reqs:new Map(),log:[],snap:null,started:false};
-  const me=NET;
+  const me=NET;answerCalls(peer);
   const slow=setTimeout(()=>{if(NET===me&&!peer.open){leaveRoom();netMsg('No reply from the room server (timed out). '+BLOCKED)}},12000);
   peer.on('open',()=>{clearTimeout(slow);if(NET!==me)return;showRoom();refreshRoom()});
   peer.on('error',e=>{if(NET!==me)return;
@@ -895,10 +958,12 @@ function hostData(c,m){
   who.seen=Date.now();
   if(NET.away.delete(who.seat)&&waiter)clearTimeout(waiter.timer);   // they're back
   if(m.t==='req'&&who.seat>=0){NET.reqs.set(who.seat,m);if(waiter&&waiter.seat===who.seat)drive()}
+  if(m.t==='voice'){who.voice=m.id;shareVoices()}
   if(m.t==='bye')dropped(c);
 }
 function dropped(c){
   const who=NET.members.find(x=>x.conn===c);if(!who)return;
+  who.voice=null;shareVoices();
   if(!NET.started){NET.members=NET.members.filter(x=>x!==who);return refreshRoom()}
   markAway(who);
 }
@@ -929,7 +994,7 @@ async function joinRoom(){
   if(NET)return;
   const peer=new Peer();
   NET={host:false,peer,code,seat:-1,acts:new Map(),conn:null,seen:Date.now()};
-  const me=NET;
+  const me=NET;answerCalls(peer);
   const fail=t=>{if(NET!==me)return;leaveRoom();toLobby();netMsg(t)};
   me.fail=fail;
   const timeout=setTimeout(()=>{if(!me.conn?.open)fail('Could not connect. Check the code, or try another network.')},15000);
@@ -944,7 +1009,8 @@ async function joinRoom(){
 }
 function guestData(m){
   NET.seen=Date.now();
-  if(m.t==='room')showMembers(m.names);
+  if(m.t==='voices')syncVoices(m.ids);
+  else if(m.t==='room')showMembers(m.names);
   else if(m.t==='no')NET.fail(m.why);
   else if(m.t==='bye')NET.fail('The host left the room.');
   else if(m.t==='start'){
@@ -957,7 +1023,7 @@ function guestData(m){
 }
 function leaveRoom(){
   const n=NET;if(!n)return;
-  NET=null;
+  stopVoice();NET=null;
   if(n.host)n.members.forEach(m=>send(m.conn,{t:'bye'}));else send(n.conn,{t:'bye'});
   setTimeout(()=>n.peer.destroy(),200);
   document.body.classList.remove('guest');$('members').innerHTML='';netMsg('');showRoom();
@@ -969,6 +1035,7 @@ setInterval(()=>{ // keep-alive
   else{send(NET.conn,{t:'ping'});
     if(NET.conn?.open&&Date.now()-NET.seen>45000)NET.fail('Lost contact with the host. Enter the code again to rejoin.')}
 },3000);
+$('voiceBtn').onclick=voiceTap;
 $('hostBtn').onclick=()=>createRoom();
 $('joinBtn').onclick=joinRoom;
 $('leaveBtn').onclick=leaveRoom;
